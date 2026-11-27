@@ -79,6 +79,16 @@ terms still apply to any future real load, and no real data is committed here.
 The documents committed under `docs/methodology/` are original text written for
 this project. Licences of transitive packages are reviewed at P15.
 
+## The agent
+
+The agent runs on the fake provider, so it proves routing, evidence, grounding,
+refusal and approval wiring — not answer quality. Quality is measured at P8 and,
+for the real model, P8b.
+
+The checkpointer is in memory only, so a pending approval is lost on restart and
+`/approve` then answers 409. `/approve` has no login and is for local use only.
+Budget caps default to 0, so `/ask` refuses until caps are set in `.env`.
+
 ## Layout
 
 ```text

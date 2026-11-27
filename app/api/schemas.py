@@ -20,6 +20,7 @@ class HealthResponse(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     session_id: str | None = None
+    action: Literal["none", "save_report"] = "none"
 
 
 class Evidence(BaseModel):
@@ -39,9 +40,19 @@ class AskResponse(BaseModel):
     path: str | None = None
     evidence: list[Evidence] = Field(default_factory=list)
     refusal: RefusalInfo | None = None
+    approval_id: str | None = None
     tokens: int = 0
     cost_est: Decimal = Decimal("0")
     latency_ms: int = 0
+
+
+class ApprovalRequest(BaseModel):
+    approved: bool
+
+
+class ApprovalResponse(BaseModel):
+    approval_id: str
+    status: str
 
 
 class RunSummary(BaseModel):

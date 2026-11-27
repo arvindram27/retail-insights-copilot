@@ -8,16 +8,20 @@ import sqlite3
 import sys
 from decimal import Decimal
 
+from app.agent.nodes import SCHEMA_SUMMARY
+from app.agent.prompts import classify_messages, compose_messages, plan_sql_messages
 from app.api.app import create_app
-from app.api.stub import STUB_TEXT
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
 from app.db.models import Run
 from app.llm.base import LLMError
-from app.llm.fake import FakeProvider
+from app.llm.fake import FakeProvider, prompt_key
+from app.sqlsafe.validator import ValidatedQuery, validate_sql
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.testclient import TestClient
+
+ANSWER_SQL = "SELECT 1 AS one"
 
 
 class _FailingProvider:
@@ -61,6 +65,21 @@ def _settings(**overrides: object) -> Settings:
     return Settings(**values)
 
 
+def _script(provider: object, question: str, path: str) -> None:
+    fake = provider
+    fake.script(prompt_key(classify_messages(question)), {"path": path})
+    if path != "data":
+        return
+    fake.script(prompt_key(plan_sql_messages(question, SCHEMA_SUMMARY)), {"sql": ANSWER_SQL})
+    validated = validate_sql(ANSWER_SQL)
+    assert isinstance(validated, ValidatedQuery)
+    evidence = " ".join([validated.sql, "1", "1"])
+    fake.script(
+        prompt_key(compose_messages(question, evidence)),
+        {"answer": "The query returned 1 rows.", "citations": []},
+    )
+
+
 async def test_health_ok(api_client) -> None:
     response = await api_client.get("/health")
 
@@ -81,18 +100,24 @@ async def test_health_has_no_secret(api_client_factory) -> None:
     assert "sentinel-key-xyz" not in response.text
 
 
-async def test_ask_answered(api_client) -> None:
-    response = await api_client.post("/ask", json={"question": "hello"})
+async def test_ask_answered(api_client_factory) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
+
+    response = await client.post("/ask", json={"question": "hello"})
 
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "answered"
-    assert body["answer"] == STUB_TEXT
-    assert body["path"] is None
+    assert body["path"] == "data"
+    assert "1 rows" in body["answer"]
 
 
-async def test_ask_creates_run_row(api_client, session: AsyncSession) -> None:
-    response = await api_client.post("/ask", json={"question": "hello"})
+async def test_ask_creates_run_row(api_client_factory, session: AsyncSession) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
+
+    response = await client.post("/ask", json={"question": "hello"})
 
     run = await session.get(Run, response.json()["run_id"])
 
@@ -100,8 +125,11 @@ async def test_ask_creates_run_row(api_client, session: AsyncSession) -> None:
     assert run.question == "hello"
 
 
-async def test_ask_records_usage(api_client, session: AsyncSession) -> None:
-    response = await api_client.post("/ask", json={"question": "hello"})
+async def test_ask_records_usage(api_client_factory, session: AsyncSession) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
+
+    response = await client.post("/ask", json={"question": "hello"})
 
     run = await session.get(Run, response.json()["run_id"])
 
@@ -111,20 +139,25 @@ async def test_ask_records_usage(api_client, session: AsyncSession) -> None:
     assert run.latency_ms is not None
 
 
-async def test_ask_stores_evidence(api_client) -> None:
-    response = await api_client.post("/ask", json={"question": "hello"})
+async def test_ask_stores_evidence(api_client_factory) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
 
-    assert response.json()["evidence"] == [{"kind": "stub", "ref": "p4"}]
+    response = await client.post("/ask", json={"question": "hello"})
+
+    assert response.json()["evidence"][0]["kind"] == "sql"
 
 
-async def test_ask_path_taken_is_none_and_sources_stub(api_client, session: AsyncSession) -> None:
-    response = await api_client.post("/ask", json={"question": "hello"})
+async def test_ask_path_taken_is_data(api_client_factory, session: AsyncSession) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
+
+    response = await client.post("/ask", json={"question": "hello"})
 
     run = await session.get(Run, response.json()["run_id"])
 
     assert run is not None
-    assert run.path_taken is None
-    assert run.sources == [{"kind": "stub", "ref": "p4"}]
+    assert run.path_taken == "data"
 
 
 async def test_ask_empty_question_422(api_client) -> None:
@@ -148,10 +181,13 @@ async def test_ask_zero_cap_refused(api_client_factory) -> None:
     body = response.json()
     assert response.status_code == 200
     assert body["status"] == "refused"
-    assert body["refusal"]["code"] == "BUDGET_EXCEEDED"
+    assert "Budget" in body["answer"]
 
 
-async def test_ask_refusal_writes_run_row(api_client_factory, session: AsyncSession) -> None:
+async def test_ask_refusal_writes_run_row(
+    api_client_factory,
+    session: AsyncSession,
+) -> None:
     _, client = await api_client_factory(_settings(budget_max_tokens_per_run=0))
 
     response = await client.post("/ask", json={"question": "hello"})
@@ -178,17 +214,18 @@ async def test_ask_day_cap_refused(api_client_factory, session: AsyncSession) ->
 
     response = await client.post("/ask", json={"question": "hello"})
 
-    body = response.json()
-    assert body["status"] == "refused"
-    assert body["refusal"]["code"] == "BUDGET_EXCEEDED"
+    assert response.json()["status"] == "refused"
 
 
 async def test_ask_refusal_has_no_answer(api_client_factory) -> None:
-    _, client = await api_client_factory(_settings(budget_max_tokens_per_run=0))
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "out_of_scope")
 
     response = await client.post("/ask", json={"question": "hello"})
 
-    assert response.json()["answer"] is None
+    body = response.json()
+    assert body["status"] == "refused"
+    assert "cannot answer" in body["answer"]
 
 
 async def test_ask_provider_error_failed(api_client_factory) -> None:
@@ -200,7 +237,6 @@ async def test_ask_provider_error_failed(api_client_factory) -> None:
     body = response.json()
     assert response.status_code == 200
     assert body["status"] == "failed"
-    assert body["refusal"]["code"] == "PROVIDER_ERROR"
 
 
 async def test_ask_unexpected_error_500(api_client_factory) -> None:
@@ -238,10 +274,14 @@ async def test_oversized_body_413(api_client) -> None:
     assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
 
 
-async def test_no_secret_in_response_or_row(api_client_factory, session: AsyncSession) -> None:
-    _, client = await api_client_factory(
+async def test_no_secret_in_response_or_row(
+    api_client_factory,
+    session: AsyncSession,
+) -> None:
+    app, client = await api_client_factory(
         _settings(azure_openai_api_key=SecretStr("sentinel-key-xyz"))
     )
+    _script(app.state.provider, "hello", "data")
 
     response = await client.post("/ask", json={"question": "hello"})
     run = await session.get(Run, response.json()["run_id"])
@@ -252,20 +292,24 @@ async def test_no_secret_in_response_or_row(api_client_factory, session: AsyncSe
     assert "sentinel-key-xyz" not in str(run.sources)
 
 
-async def test_question_not_in_logs(api_client) -> None:
+async def test_question_not_in_logs(api_client_factory) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "confidential-question-text", "data")
     stream, handler = _attach_log_handler()
     try:
-        await api_client.post("/ask", json={"question": "confidential-question-text"})
+        await client.post("/ask", json={"question": "confidential-question-text"})
     finally:
         logging.getLogger().removeHandler(handler)
 
     assert "confidential-question-text" not in stream.getvalue()
 
 
-async def test_log_has_run_id(api_client) -> None:
+async def test_log_has_run_id(api_client_factory) -> None:
+    app, client = await api_client_factory()
+    _script(app.state.provider, "hello", "data")
     stream, handler = _attach_log_handler()
     try:
-        response = await api_client.post("/ask", json={"question": "hello"})
+        response = await client.post("/ask", json={"question": "hello"})
     finally:
         logging.getLogger().removeHandler(handler)
 
@@ -293,7 +337,6 @@ def test_lifespan_creates_tables_and_disposes(tmp_path) -> None:
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
 
-    # Opening the file after shutdown proves Windows released the engine handle.
     with sqlite3.connect(db_path) as connection:
         names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
 

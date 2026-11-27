@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     retrieval_min_score: float = -1.0
 
+    # Approved reports are written under this relative folder (gitignored).
+    reports_path: str = "reports"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

@@ -11,13 +11,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from langgraph.checkpoint.memory import MemorySaver
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import resolve_database_url
 from app.api.routes.ask import router as ask_router
 from app.api.routes.runs import router as runs_router
 from app.api.schemas import ErrorBody, ErrorResponse, HealthResponse
-from app.api.stub import prime_provider
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging, run_id_var
 from app.db.models import Base
@@ -95,8 +95,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     provider = build_provider(settings)
-    prime_provider(provider)
     app.state.provider = provider
+    app.state.checkpointer = MemorySaver()
+    app.state.vector_store = None
     try:
         yield
     finally:

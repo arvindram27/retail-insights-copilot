@@ -10,14 +10,16 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from decimal import Decimal
 
 import pytest_asyncio
+from app.agent.prompts import classify_messages, compose_messages
 from app.api.app import create_app
-from app.api.stub import prime_provider
 from app.core.config import Settings
 from app.db.models import Base
 from app.db.session import create_engine, create_session_factory
 from app.llm.factory import build_provider
+from app.llm.fake import FakeProvider, prompt_key
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 
@@ -78,8 +80,9 @@ async def api_client_factory(
         app.state.engine = schema
         app.state.session_factory = create_session_factory(schema)
         provider = build_provider(app.state.settings)
-        prime_provider(provider)
         app.state.provider = provider
+        app.state.checkpointer = MemorySaver()
+        app.state.vector_store = None
         client = AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions),
             base_url="http://test",
@@ -98,3 +101,20 @@ async def api_client_factory(
 async def api_client(api_client_factory) -> AsyncClient:
     _, client = await api_client_factory()
     return client
+
+
+def script_route(provider: FakeProvider, question: str, path: str) -> None:
+    """Make a fake provider classify one question deterministically."""
+    provider.script(prompt_key(classify_messages(question)), {"path": path})
+
+
+def script_compose(
+    provider: FakeProvider,
+    question: str,
+    evidence: str,
+    answer: str,
+    citations: list[str] | None = None,
+) -> None:
+    """Make a fake provider compose one answer for a known evidence text."""
+    payload = {"answer": answer, "citations": citations or []}
+    provider.script(prompt_key(compose_messages(question, evidence)), payload)

@@ -23,3 +23,6 @@ runtime/
 
 # Local vector store (P6)
 local_qdrant/
+
+# Approved reports (P7)
+reports/
