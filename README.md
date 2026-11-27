@@ -63,6 +63,10 @@ US Census MRTS          US government public data,     Confirmed only from PRD s
                         US only, category level        Public-domain status NOT stated in
                                                        either document.
 
+Qdrant                  Apache 2.0                     Recorded by version only; the
+(qdrant-client)                                        licence page is NOT re-read yet.
+                                                       Confirm at P15.
+
 Unverified means: not checked against the source licence page in this plan.
 Every row must be re-read at P10 (before load) and again at P15 (before publish),
 per PRD section 5 and section 14.
@@ -71,6 +75,9 @@ per PRD section 5 and section 14.
 All fixtures in `tests/fixtures/` are synthetic: invented ids and names, with no
 row copied from Instacart, Open Food Facts or the Census. The ODbL and Instacart
 terms still apply to any future real load, and no real data is committed here.
+
+The documents committed under `docs/methodology/` are original text written for
+this project. Licences of transitive packages are reviewed at P15.
 
 ## Layout
 

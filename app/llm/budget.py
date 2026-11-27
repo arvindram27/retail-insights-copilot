@@ -179,4 +179,12 @@ class BudgetedProvider:
         return result
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        return await self._provider.embed(texts)
+        estimated = Usage(
+            input_tokens=sum(estimate_tokens(text) for text in texts),
+            output_tokens=0,
+        )
+        self._bank.check(estimated)
+        vectors = await self._provider.embed(texts)
+        # The fake provider reports no usage, so the estimate is what is recorded.
+        self._bank.record(estimated)
+        return vectors

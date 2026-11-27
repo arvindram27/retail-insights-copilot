@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     # Postgres URL; empty until the P9 gate. P1-P8 use temporary SQLite databases.
     database_url: str = ""
 
+    # Documents path: local vector store folder, embedding size and retrieval.
+    vector_store_path: str = "local_qdrant"
+    vector_size: int = 16
+    retrieval_top_k: int = 5
+    retrieval_min_score: float = -1.0
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

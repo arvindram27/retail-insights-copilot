@@ -20,3 +20,6 @@ runtime/
 *.db
 *.db-wal
 *.db-shm
+
+# Local vector store (P6)
+local_qdrant/
