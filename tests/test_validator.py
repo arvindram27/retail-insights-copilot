@@ -1,0 +1,141 @@
+"""Validator tests. Dialect-neutral SQL only."""
+
+from __future__ import annotations
+
+import pytest
+from app.db.models import Base
+from app.sqlsafe.schema_summary import BLOCKED_TABLES, READABLE_TABLES
+from app.sqlsafe.validator import Refusal, ValidatedQuery, validate_sql
+
+ACCEPTED = [
+    "SELECT 1",
+    "SELECT name FROM products",
+    "SELECT name, aisle FROM products",
+    "SELECT p.name FROM products AS p",
+    "SELECT p.name, o.order_id FROM products AS p JOIN orders AS o ON o.order_id = 1",
+    "SELECT count(*) FROM order_items",
+    "SELECT category, sum(value_usd_millions) FROM census_sales GROUP BY category",
+    "SELECT name FROM products WHERE name IN (SELECT name FROM off_products)",
+    "WITH recent AS (SELECT order_id FROM orders) SELECT * FROM recent",
+    "SELECT name FROM products UNION SELECT name FROM off_products",
+    "sElEcT * fRoM products",
+    "SELECT * FROM public.products",
+    "SELECT * FROM products LIMIT 5",
+    "SELECT 'a:b' AS v",
+]
+
+REFUSED = [
+    ("", "R001"),
+    ("   ", "R001"),
+    ("SELECT 'unterminated", "R002"),
+    ("SELECT 1; SELECT 2", "R003"),
+    ("SELECT 1; DROP TABLE products", "R003"),
+    ("INSERT INTO products (product_id) VALUES (1)", "R004"),
+    ("UPDATE products SET name = 'x'", "R004"),
+    ("DELETE FROM products", "R004"),
+    ("CREATE TABLE t (id integer)", "R004"),
+    ("DROP TABLE products", "R004"),
+    ("GRANT SELECT ON products TO someone", "R004"),
+    ("PRAGMA foreign_keys", "R004"),
+    ("SET x = 1", "R004"),
+    ("EXPLAIN SELECT 1", "R004"),
+    ("COPY products FROM 'x'", "R004"),
+    ("CALL my_proc()", "R004"),
+    ("SELECT * INTO backup FROM products", "R005"),
+    ("SELECT * FROM products FOR UPDATE", "R006"),
+    ("WITH x AS (DELETE FROM products RETURNING product_id) SELECT * FROM x", "R007"),
+    ("SELECT * FROM runs", "R008"),
+    ("SELECT * FROM approvals", "R008"),
+    ("SELECT * FROM ingest_log", "R008"),
+    ("SELECT * FROM unknown_table", "R008"),
+    ("SELECT * FROM pg_catalog.pg_class", "R008"),
+    ("SELECT * FROM information_schema.tables", "R008"),
+    ('SELECT * FROM "runs"', "R008"),
+    ("SELECT * FROM produc\u200bts", "R008"),
+    ("SELECT pg_sleep(1)", "R009"),
+    ("SELECT set_config('a', 'b', false)", "R009"),
+    ("SELECT frobnicate(1)", "R009"),
+    ("SELECT nope FROM products", "R010"),
+    ("SELECT products.nope FROM products", "R010"),
+    ("SELECT * FROM products, orders", "R011"),
+    ("SELECT * FROM products CROSS JOIN orders", "R011"),
+    ("SELECT * FROM products LIMIT 0", "R012"),
+    ("SELECT * FROM products LIMIT -5", "R012"),
+    ("WITH RECURSIVE t AS (SELECT 1) SELECT * FROM t", "R014"),
+]
+
+
+@pytest.mark.parametrize("sql", ACCEPTED)
+def test_accepted(sql: str) -> None:
+    result = validate_sql(sql)
+
+    assert isinstance(result, ValidatedQuery)
+    assert "LIMIT" in result.sql.upper()
+
+
+@pytest.mark.parametrize(("sql", "code"), REFUSED)
+def test_refused(sql: str, code: str) -> None:
+    result = validate_sql(sql)
+
+    assert isinstance(result, Refusal)
+    assert result.code == code
+    assert result.reason
+
+
+def test_missing_limit_is_injected() -> None:
+    result = validate_sql("SELECT name FROM products")
+
+    assert isinstance(result, ValidatedQuery)
+    assert result.limit == 1000
+    assert "LIMIT 1000" in result.sql
+
+
+def test_high_limit_is_capped() -> None:
+    result = validate_sql("SELECT name FROM products LIMIT 5000")
+
+    assert isinstance(result, ValidatedQuery)
+    assert result.limit == 1000
+
+
+def test_low_limit_is_kept() -> None:
+    result = validate_sql("SELECT name FROM products LIMIT 5")
+
+    assert isinstance(result, ValidatedQuery)
+    assert result.limit == 5
+
+
+def test_emitted_sql_revalidates() -> None:
+    result = validate_sql("SELECT name FROM products")
+
+    assert isinstance(result, ValidatedQuery)
+
+    again = validate_sql(result.sql)
+
+    assert isinstance(again, ValidatedQuery)
+    assert again.sql == result.sql
+
+
+def test_alias_columns_are_resolved() -> None:
+    result = validate_sql("SELECT p.name FROM products AS p")
+
+    assert isinstance(result, ValidatedQuery)
+
+
+def test_refusal_is_json_serialisable() -> None:
+    refusal = validate_sql("DROP TABLE products")
+
+    assert isinstance(refusal, Refusal)
+    assert "R004" in refusal.model_dump_json()
+
+
+def test_schema_summary_matches_models() -> None:
+    tables = Base.metadata.tables
+
+    assert set(READABLE_TABLES) | set(BLOCKED_TABLES) == set(tables)
+
+    for name, columns in READABLE_TABLES.items():
+        assert set(columns) == set(tables[name].columns.keys())
+
+
+def test_blocked_tables_are_exactly_the_private_ones() -> None:
+    assert BLOCKED_TABLES == frozenset({"runs", "approvals", "ingest_log"})

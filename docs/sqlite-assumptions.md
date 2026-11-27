@@ -17,6 +17,10 @@ Status values: `OPEN` (not yet tested on Postgres), `VERIFIED`, `FAILED`.
 P1 note: SA-001 to SA-007 and SA-013 were introduced by the P1 schema. Their
 status stays `OPEN` until P9 re-tests them on Postgres.
 
+P2 note: SA-008, SA-009 and SA-014 are exercised at P2 at validator level only
+(the guard is proven, the database role and statement timeout are not). Their
+status stays `OPEN` until P9.
+
 | ID | Gate | Assumption | Why SQLite-only | Postgres difference | Impact if wrong | P9 re-test | Status |
 |---|---|---|---|---|---|---|---|
 | SA-001 | P1 | Integer primary keys autoincrement | SQLite `INTEGER PRIMARY KEY` is an implicit rowid alias | Postgres uses identity/sequence | Tests asserting literal ids break | Insert rows, compare generated ids | OPEN |

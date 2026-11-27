@@ -6,3 +6,4 @@ pydantic-settings==2.16.3
 sqlalchemy==2.1.9
 aiosqlite==0.22.1
 greenlet==3.5.6
+sqlglot==30.35.0
