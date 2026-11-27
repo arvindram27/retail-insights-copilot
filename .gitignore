@@ -26,3 +26,9 @@ local_qdrant/
 
 # Approved reports (P7)
 reports/
+
+# Evaluation reports (P8)
+eval/report.json
+eval/report.txt
+eval/report.faults.json
+eval/report.faults.txt

@@ -32,3 +32,9 @@ jobs:
 
       - name: Smoke tests
         run: .venv\Scripts\python.exe -m pytest -q
+
+      - name: Evaluation (fake provider)
+        env:
+          LANGSMITH_TRACING: "false"
+          LANGCHAIN_TRACING_V2: "false"
+        run: .venv\Scripts\python.exe -m eval.run_eval

@@ -89,6 +89,34 @@ The checkpointer is in memory only, so a pending approval is lost on restart and
 `/approve` then answers 409. `/approve` has no login and is for local use only.
 Budget caps default to 0, so `/ask` refuses until caps are set in `.env`.
 
+## Evaluation
+
+One command, from the project root:
+
+```text
+python -m eval.run_eval            # 0 when every threshold is met
+python -m eval.run_eval --faults   # 1 by design: the fault plan must be caught
+```
+
+The score on the fake provider is a plumbing check, not answer quality: the
+provider is scripted from the golden set, so a perfect run proves the harness and
+the scorer. `--faults` deliberately breaks eight answers and must fail exactly
+those eight. Real numbers come at P8b, against a real model.
+
+`eval/golden.jsonl` is frozen by hash and never edited; it must be re-derived at
+P10 for real data. Held-out items (every fifth question) are reported separately
+and are never used to tune prompts, thresholds or scripts. Refusal quality is only
+"refused with a reason", because the golden file carries no reason class.
+
+The document-hit dimension is informational on the fake half: the fake embedding
+is a hash vector with no meaning, so the hit rate is chance level, not a quality
+score. It is measured for real at P8b.
+
+The P2 guard rejected `AND` and `OR`; the first run of the reference queries found
+it and P8 fixed it. The P2 tests had not covered it.
+
+The workflow is committed but **has never run** — there is no remote and no push.
+
 ## Layout
 
 ```text

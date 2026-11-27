@@ -163,6 +163,10 @@ def _check_joins(statement: exp.Expression) -> None:
 
 def _check_functions(statement: exp.Expression) -> None:
     for func in statement.find_all(exp.Func):
+        # exp.And and exp.Or are Func subclasses in this sqlglot version, but they
+        # are syntax, not function calls. Their children are still visited below.
+        if isinstance(func, (exp.And, exp.Or)):
+            continue
         name = _function_name(func)
         if name in DENIED_FUNCTIONS:
             raise _Refuse(Refusal(code="R009", reason=f"function {name} is not allowed"))

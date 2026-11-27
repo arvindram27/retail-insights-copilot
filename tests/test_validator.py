@@ -139,3 +139,29 @@ def test_schema_summary_matches_models() -> None:
 
 def test_blocked_tables_are_exactly_the_private_ones() -> None:
     assert BLOCKED_TABLES == frozenset({"runs", "approvals", "ingest_log"})
+
+
+def test_and_is_accepted() -> None:
+    result = validate_sql("SELECT count(*) FROM orders WHERE user_id = 11 AND order_number = 1")
+
+    assert isinstance(result, ValidatedQuery)
+
+
+def test_or_is_accepted() -> None:
+    result = validate_sql("SELECT count(*) FROM orders WHERE user_id = 11 OR user_id = 12")
+
+    assert isinstance(result, ValidatedQuery)
+
+
+def test_nested_and_or_is_accepted() -> None:
+    sql = "SELECT count(*) FROM orders WHERE (user_id = 11 OR user_id = 12) AND order_number = 1"
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_disallowed_function_inside_and_is_refused() -> None:
+    result = validate_sql("SELECT count(*) FROM orders WHERE user_id = 11 AND load_extension('x')")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R009"
+    assert "load_extension" in result.reason
