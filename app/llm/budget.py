@@ -119,6 +119,16 @@ class BudgetBank:
         self._run_tokens = 0
         self._run_cost = Decimal("0")
 
+    def seed_day(self, tokens: int, cost: Decimal) -> None:
+        """Seed day totals from the database and pin the day key to today.
+
+        Also setting the key stops the next check from treating the day as
+        changed and resetting the totals to zero (fix C2).
+        """
+        self._day = self._clock().date()
+        self._day_tokens = tokens
+        self._day_cost = cost
+
     def snapshot(self) -> dict[str, Any]:
         self._roll_day()
         return {

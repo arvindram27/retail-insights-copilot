@@ -6,11 +6,18 @@ removes tmp_path itself; this module contains no deletion step.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from decimal import Decimal
 
 import pytest_asyncio
+from app.api.app import create_app
+from app.api.stub import prime_provider
+from app.core.config import Settings
 from app.db.models import Base
 from app.db.session import create_engine, create_session_factory
+from app.llm.factory import build_provider
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 
@@ -40,3 +47,54 @@ async def session(schema: AsyncEngine) -> AsyncIterator[AsyncSession]:
     factory = create_session_factory(schema)
     async with factory() as session:
         yield session
+
+
+def default_settings() -> Settings:
+    """Settings for API tests: caps allow a run, prices make cost non-zero."""
+    return Settings(
+        _env_file=None,
+        budget_max_tokens_per_run=100000,
+        budget_max_cost_usd_per_run=Decimal("1"),
+        budget_max_tokens_per_day=1000000,
+        budget_max_cost_usd_per_day=Decimal("10"),
+        price_input_usd_per_1k=Decimal("0.001"),
+        price_output_usd_per_1k=Decimal("0.002"),
+    )
+
+
+@pytest_asyncio.fixture
+async def api_client_factory(
+    schema: AsyncEngine,
+) -> AsyncIterator[Callable[..., Awaitable[tuple[FastAPI, AsyncClient]]]]:
+    """Build an app bound to the temp database without running the lifespan."""
+    clients: list[AsyncClient] = []
+
+    async def factory(
+        settings: Settings | None = None,
+        *,
+        raise_app_exceptions: bool = True,
+    ) -> tuple[FastAPI, AsyncClient]:
+        app = create_app(settings=settings or default_settings())
+        app.state.engine = schema
+        app.state.session_factory = create_session_factory(schema)
+        provider = build_provider(app.state.settings)
+        prime_provider(provider)
+        app.state.provider = provider
+        client = AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions),
+            base_url="http://test",
+        )
+        clients.append(client)
+        return app, client
+
+    try:
+        yield factory
+    finally:
+        for client in clients:
+            await client.aclose()
+
+
+@pytest_asyncio.fixture
+async def api_client(api_client_factory) -> AsyncClient:
+    _, client = await api_client_factory()
+    return client
