@@ -14,6 +14,9 @@ Rules:
 
 Status values: `OPEN` (not yet tested on Postgres), `VERIFIED`, `FAILED`.
 
+P1 note: SA-001 to SA-007 and SA-013 were introduced by the P1 schema. Their
+status stays `OPEN` until P9 re-tests them on Postgres.
+
 | ID | Gate | Assumption | Why SQLite-only | Postgres difference | Impact if wrong | P9 re-test | Status |
 |---|---|---|---|---|---|---|---|
 | SA-001 | P1 | Integer primary keys autoincrement | SQLite `INTEGER PRIMARY KEY` is an implicit rowid alias | Postgres uses identity/sequence | Tests asserting literal ids break | Insert rows, compare generated ids | OPEN |
@@ -31,3 +34,8 @@ Status values: `OPEN` (not yet tested on Postgres), `VERIFIED`, `FAILED`.
 | SA-013 | P1 | Schema built with `create_all`, no migrations | Alembic arrives at P9 | Migration history is the source of truth | No upgrade path from P1-P8 schema | Run Alembic upgrade on an empty Postgres | OPEN |
 | SA-014 | P2 | sqlglot parses Postgres but SQL runs on SQLite | The executor targets SQLite | Dialect and functions differ | SQL valid to the validator may fail to execute | Execute validator-approved SQL on Postgres | OPEN |
 | SA-015 | P2 | No `pg_sleep` or system catalogs | SQLite has neither | Both exist on Postgres | Adversarial cases prove only the validator | Re-run adversarial set against Postgres | OPEN |
+| SA-016 | P1 | Foreign keys are off unless a pragma enables them | SQLite default is `foreign_keys=0` per connection | Postgres enforces FKs always | Orphan rows pass locally and fail on port | Remove the pragma and confirm FKs still enforced | OPEN |
+| SA-017 | P1 | No native enum or UUID types | SQLite has neither | Postgres has native `enum` and `uuid` | Column types diverge on port | Compare column types and constraint behaviour | OPEN |
+| SA-018 | P1 | `VARCHAR(n)` length is not enforced | SQLite ignores declared length | Postgres rejects overlong values | Truncation bugs surface only at P9 | Insert an overlong value and expect rejection | OPEN |
+| SA-019 | P1 | `orders.eval_set` holds "prior" or "train" | No SQLite issue; the value set is unverified | Same column, but values must match Instacart's real files | Wrong set split corrupts order counts | VERIFY AT P10 against the downloaded files | OPEN |
+| SA-020 | P1 | Enums are CHECK constraints, not native enums | SQLite has no enum type | Postgres could use a native enum | Constraint behaviour differs; "failed" is an addition to the PRD status set | Compare CHECK vs enum, confirm "failed" is accepted | OPEN |

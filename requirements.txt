@@ -3,3 +3,6 @@
 # install time. Pins are confirmed at the Stage B install; no substitution.
 pydantic==2.14.4
 pydantic-settings==2.16.3
+sqlalchemy==2.1.9
+aiosqlite==0.22.1
+greenlet==3.5.6
