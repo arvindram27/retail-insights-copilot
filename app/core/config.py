@@ -5,9 +5,11 @@ stored, logged or returned by this module. The Azure OpenAI key route is
 still OPEN, so no API key field exists here yet.
 """
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +33,21 @@ class Settings(BaseSettings):
     azure_openai_api_version: str = ""
     azure_openai_deployment: str = ""
     azure_openai_embedding_deployment: str = ""
+    # Key comes from the environment only; it is never printed or logged.
+    azure_openai_api_key: SecretStr | None = None
+
+    llm_request_timeout_s: float = 30.0
+    llm_max_output_tokens: int = 1024
+
+    # Budget caps default to 0 (deny) so nothing can spend without approval.
+    budget_max_tokens_per_run: int = 0
+    budget_max_cost_usd_per_run: Decimal = Decimal("0")
+    budget_max_tokens_per_day: int = 0
+    budget_max_cost_usd_per_day: Decimal = Decimal("0")
+
+    # Prices are configuration, not code. VERIFY AT P8b.
+    price_input_usd_per_1k: Decimal = Decimal("0")
+    price_output_usd_per_1k: Decimal = Decimal("0")
 
     # Postgres URL; empty until the P9 gate. P1-P8 use temporary SQLite databases.
     database_url: str = ""
