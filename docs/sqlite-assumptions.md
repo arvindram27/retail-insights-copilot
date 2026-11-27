@@ -21,6 +21,9 @@ P2 note: SA-008, SA-009 and SA-014 are exercised at P2 at validator level only
 (the guard is proven, the database role and statement timeout are not). Their
 status stays `OPEN` until P9.
 
+P5 note: SA-002 to SA-005 are exercised at P5 (dates, numeric and booleans in
+loader rows). Their status stays `OPEN` until P9. SA-021 is added by P5.
+
 | ID | Gate | Assumption | Why SQLite-only | Postgres difference | Impact if wrong | P9 re-test | Status |
 |---|---|---|---|---|---|---|---|
 | SA-001 | P1 | Integer primary keys autoincrement | SQLite `INTEGER PRIMARY KEY` is an implicit rowid alias | Postgres uses identity/sequence | Tests asserting literal ids break | Insert rows, compare generated ids | OPEN |
@@ -43,3 +46,4 @@ status stays `OPEN` until P9.
 | SA-018 | P1 | `VARCHAR(n)` length is not enforced | SQLite ignores declared length | Postgres rejects overlong values | Truncation bugs surface only at P9 | Insert an overlong value and expect rejection | OPEN |
 | SA-019 | P1 | `orders.eval_set` holds "prior" or "train" | No SQLite issue; the value set is unverified | Same column, but values must match Instacart's real files | Wrong set split corrupts order counts | VERIFY AT P10 against the downloaded files | OPEN |
 | SA-020 | P1 | Enums are CHECK constraints, not native enums | SQLite has no enum type | Postgres could use a native enum | Constraint behaviour differs; "failed" is an addition to the PRD status set | Compare CHECK vs enum, confirm "failed" is accepted | OPEN |
+| SA-021 | P5 | Insert-or-ignore uses SQLite's `ON CONFLICT DO NOTHING` | `sqlalchemy.dialects.sqlite` import; Postgres has the same semantics but a different import | P9 needs the Postgres branch and a re-run | Duplicate handling breaks on the port | Load the same fixtures on Postgres twice and compare counts | OPEN |

@@ -1,0 +1,6 @@
+order_id,product_id,add_to_cart_order,reordered
+2001,101,1,0
+2001,102,2,1
+2002,103,1,0
+9999,101,1,0
+2001,777,3,0

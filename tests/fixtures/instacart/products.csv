@@ -1,0 +1,7 @@
+product_id,product_name,aisle_id,department_id
+101,Sample Milk,1,1
+102,"Sample Bread, Sliced",2,1
+103,Sample Apple,3,1
+104,,1,1
+105,Sample Ghost,9,1
+101,Sample Milk Duplicate,1,1

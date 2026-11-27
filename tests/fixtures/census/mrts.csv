@@ -1,0 +1,7 @@
+series_code,category,time_slot_id,seasonally_adj,cell_value,error_data
+MRTS44X72,food,2024-01,yes,1234.5,
+MRTS44X72,food,2024-02,yes,(S),
+MRTS44X72,food,2024-03,no,D,
+MRTS44X72,food,2024-01,yes,1234.5,
+MRTS44X72,food,2024-13,no,10,
+MRTS44X72,food,2024-04,maybe,10,

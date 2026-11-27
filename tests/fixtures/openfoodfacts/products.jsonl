@@ -1,0 +1,4 @@
+{"code": "0001234567890", "product_name": "Sample Oat Drink", "brands": ["Sample Brand"], "categories": ["plant-based", "drinks"], "nutriscore_grade": "b", "ingredients_text": "water, oats"}
+{"code": "0007654321098", "product_name": "Sample Crackers"}
+{"code": "0001112223334", "product_name": "Sample Bad Grade", "nutriscore_grade": "z"}
+{"code": "ABC123", "product_name": "Sample Bad Barcode"}

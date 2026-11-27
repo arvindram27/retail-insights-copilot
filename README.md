@@ -68,6 +68,10 @@ Every row must be re-read at P10 (before load) and again at P15 (before publish)
 per PRD section 5 and section 14.
 ```
 
+All fixtures in `tests/fixtures/` are synthetic: invented ids and names, with no
+row copied from Instacart, Open Food Facts or the Census. The ODbL and Instacart
+terms still apply to any future real load, and no real data is committed here.
+
 ## Layout
 
 ```text
