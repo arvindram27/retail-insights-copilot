@@ -1,0 +1,33 @@
+# SQLite assumptions register
+
+Purpose: record every assumption that holds only because P1-P8 run on temporary
+SQLite databases. Each entry is re-tested on Postgres at P9.
+
+Rules:
+- Created at P0. Curated by **P1** from P1 onward.
+- Any gate from P1 to P8 that relies on SQLite-only behaviour must add a row in
+  the same change that introduces it. A change without a row is rejected.
+- P2 tests stay on dialect-neutral SQL: single SELECT only, no PRAGMA, no
+  `strftime`, no SQLite-only functions, no dependence on type affinity.
+- At P9 every `OPEN` row is re-tested on Postgres and set to `VERIFIED` or
+  `FAILED`. Any `FAILED` row blocks P9 done.
+
+Status values: `OPEN` (not yet tested on Postgres), `VERIFIED`, `FAILED`.
+
+| ID | Gate | Assumption | Why SQLite-only | Postgres difference | Impact if wrong | P9 re-test | Status |
+|---|---|---|---|---|---|---|---|
+| SA-001 | P1 | Integer primary keys autoincrement | SQLite `INTEGER PRIMARY KEY` is an implicit rowid alias | Postgres uses identity/sequence | Tests asserting literal ids break | Insert rows, compare generated ids | OPEN |
+| SA-002 | P1 | Timestamps stored as ISO text, no timezone | SQLite has no native timestamp type | `timestamptz`, real zone handling, different precision | Time filters and exports shift by offset | Round-trip a UTC and a local timestamp | OPEN |
+| SA-003 | P1 | Booleans stored as 0/1 | SQLite stores integers | Native `boolean` | Raw SQL predicates and serialisation differ | Insert/read true and false, inspect raw value | OPEN |
+| SA-004 | P1 | No exact decimal type | SQLite has no `numeric`; values land as REAL or TEXT | `numeric` is exact | Census `cell_value` precision and sums drift | Cast flagged and non-numeric census rows, compare totals | OPEN |
+| SA-005 | P1 | JSON held as text (JSON1) | SQLite stores JSON as text | `jsonb` normalises and reorders keys | Evidence payload equality tests fail | Store and compare a nested payload | OPEN |
+| SA-006 | P1 | `LIKE` is case-insensitive for ASCII | SQLite default behaviour | Postgres `LIKE` is case-sensitive | Name and brand search returns different rows | Same query with mixed-case input | OPEN |
+| SA-007 | P1 | Identifiers keep their case | SQLite does not fold identifiers | Unquoted identifiers fold to lower case | Column/table lookups fail after port | Run schema-summary queries | OPEN |
+| SA-008 | P2 | No roles or privileges exist | SQLite has no roles | `app_reader`/`app_writer` roles with grants | Database-level read-only is unproven before P9 | Connect as `app_reader`, attempt writes | OPEN |
+| SA-009 | P2 | No statement timeout or read-only transaction | `SET TRANSACTION READ ONLY` and `statement_timeout` are Postgres-only | Both exist and must enforce | Guard behaviour untested at database level | Set timeout, run a long query, expect abort | OPEN |
+| SA-010 | P2 | NULLs sort first on ascending order | SQLite default ordering | Postgres sorts NULLs last | `ORDER BY` assertions can flip silently | Same ordering query on both engines | OPEN |
+| SA-011 | P2 | Integer division and aggregate coercion differ | SQLite type affinity rules | Postgres has typed arithmetic | Rounded answers differ between engines | Compare `SUM`/`AVG` on identical rows | OPEN |
+| SA-012 | P3 | Single writer, no lock semantics | SQLite serialises writers | Postgres row locks and concurrent writers | Worker concurrency assumptions wrong | Concurrent writes from two sessions | OPEN |
+| SA-013 | P1 | Schema built with `create_all`, no migrations | Alembic arrives at P9 | Migration history is the source of truth | No upgrade path from P1-P8 schema | Run Alembic upgrade on an empty Postgres | OPEN |
+| SA-014 | P2 | sqlglot parses Postgres but SQL runs on SQLite | The executor targets SQLite | Dialect and functions differ | SQL valid to the validator may fail to execute | Execute validator-approved SQL on Postgres | OPEN |
+| SA-015 | P2 | No `pg_sleep` or system catalogs | SQLite has neither | Both exist on Postgres | Adversarial cases prove only the validator | Re-run adversarial set against Postgres | OPEN |

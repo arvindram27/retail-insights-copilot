@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  p0-skeleton:
+    runs-on: windows-latest
+    env:
+      APP_ENV: ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Create virtual environment
+        run: python -m venv .venv
+
+      - name: Install dependencies
+        run: >
+          .venv\Scripts\python.exe -m pip install --only-binary=:all:
+          -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint
+        run: .venv\Scripts\ruff.exe check .
+
+      - name: Format check
+        run: .venv\Scripts\ruff.exe format --check .
+
+      - name: Smoke tests
+        run: .venv\Scripts\python.exe -m pytest -q

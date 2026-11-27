@@ -1,0 +1,5 @@
+# Runtime dependencies, pinned to the versions resolved on Python 3.13.3
+# (CPython 3.13, win_amd64). Transitive dependencies are resolved by pip at
+# install time. Pins are confirmed at the Stage B install; no substitution.
+pydantic==2.14.4
+pydantic-settings==2.16.3
