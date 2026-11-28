@@ -53,6 +53,7 @@ REFUSED = [
     ("SELECT * FROM runs", "R008"),
     ("SELECT * FROM approvals", "R008"),
     ("SELECT * FROM ingest_log", "R008"),
+    ("SELECT * FROM budget_ledger", "R008"),
     ("SELECT * FROM unknown_table", "R008"),
     ("SELECT * FROM pg_catalog.pg_class", "R008"),
     ("SELECT * FROM information_schema.tables", "R008"),
@@ -144,7 +145,7 @@ def test_schema_summary_matches_models() -> None:
 
 
 def test_blocked_tables_are_exactly_the_private_ones() -> None:
-    assert BLOCKED_TABLES == frozenset({"runs", "approvals", "ingest_log"})
+    assert BLOCKED_TABLES == frozenset({"runs", "approvals", "ingest_log", "budget_ledger"})
 
 
 def test_and_is_accepted() -> None:

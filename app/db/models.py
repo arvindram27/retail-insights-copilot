@@ -1,4 +1,4 @@
-"""SQLAlchemy models for the eight tables in PRD section 7.
+"""SQLAlchemy models for the nine tables in PRD section 7.
 
 Dialect-neutral types only (Integer, Text, Boolean, JSON, Numeric, Date,
 DateTime) so the same models run on the SQLite harness (P1-P8) and on Postgres
@@ -142,6 +142,15 @@ class Run(Base):
     cost_est: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
+class BudgetLedger(Base):
+    __tablename__ = "budget_ledger"
+
+    # UTC day key, matching runs.created_at; one row per day.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=Decimal("0"))
 
 
 class Approval(Base):

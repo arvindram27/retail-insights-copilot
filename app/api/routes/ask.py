@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,7 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent import approvals
 from app.agent.graph import GraphDeps, resume_agent, run_agent
 from app.agent.state import AgentState
-from app.api.deps import get_app_settings, get_budget, get_provider, get_session
+from app.api.deps import (
+    BudgetReservation,
+    estimate_usage,
+    get_app_settings,
+    get_budget,
+    get_provider,
+    get_session,
+    release_budget,
+    reserve_budget,
+    settle_budget,
+)
 from app.api.schemas import (
     ApprovalRequest,
     ApprovalResponse,
@@ -27,7 +38,7 @@ from app.core.config import Settings
 from app.core.logging import run_id_var
 from app.db.models import Run
 from app.llm.base import LLMError, LLMProvider
-from app.llm.budget import BudgetBank, BudgetedProvider
+from app.llm.budget import BudgetBank, BudgetedProvider, BudgetExceeded
 
 router = APIRouter()
 logger = logging.getLogger("app.ask")
@@ -68,10 +79,36 @@ async def ask(
     run_id = uuid.uuid4().hex
     token = run_id_var.set(run_id)
     started = time.perf_counter()
+    reservation: BudgetReservation | None = None
     try:
         run = Run(run_id=run_id, question=payload.question)
         session.add(run)
         await session.commit()
+
+        try:
+            reservation = await reserve_budget(
+                session,
+                settings,
+                estimate_usage(payload.question, settings),
+            )
+        except BudgetExceeded as error:
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            answer = f"Budget refused: {error}"
+            run.status = "refused"
+            run.answer = answer
+            run.tokens = 0
+            run.cost_est = Decimal("0")
+            run.latency_ms = latency_ms
+            await session.commit()
+            return AskResponse(
+                run_id=run_id,
+                status="refused",
+                answer=answer,
+                refusal=RefusalInfo(code="REFUSED", reason=str(error)),
+                tokens=0,
+                cost_est=Decimal("0"),
+                latency_ms=latency_ms,
+            )
 
         deps = _deps(request, session, settings, provider, budget)
         state = AgentState(
@@ -128,6 +165,15 @@ async def ask(
             latency_ms=latency_ms,
         )
     finally:
+        if reservation is not None:
+            await session.rollback()
+            snapshot = budget.snapshot()
+            tokens = int(snapshot["run_tokens"])
+            cost = Decimal(str(snapshot["run_cost_usd"]))
+            if tokens == 0 and cost == 0:
+                await release_budget(session, reservation)
+            else:
+                await settle_budget(session, reservation, tokens, cost)
         run_id_var.reset(token)
 
 

@@ -31,6 +31,7 @@ EXPECTED_TABLES = {
     "ingest_log",
     "runs",
     "approvals",
+    "budget_ledger",
 }
 
 
@@ -44,17 +45,17 @@ async def _commit(session: AsyncSession, *rows: Any) -> None:
     await session.commit()
 
 
-def test_metadata_has_eight_tables() -> None:
+def test_metadata_has_nine_tables() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 
-async def test_create_all_creates_eight(engine: AsyncEngine) -> None:
+async def test_create_all_creates_nine(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     assert await _tables(engine) == EXPECTED_TABLES
 
 
-async def test_drop_all_removes_eight(engine: AsyncEngine) -> None:
+async def test_drop_all_removes_nine(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(Base.metadata.drop_all)

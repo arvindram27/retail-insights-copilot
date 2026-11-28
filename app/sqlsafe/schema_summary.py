@@ -38,7 +38,7 @@ READABLE_TABLES: dict[str, tuple[str, ...]] = {
     ),
 }
 
-BLOCKED_TABLES: frozenset[str] = frozenset({"runs", "approvals", "ingest_log"})
+BLOCKED_TABLES: frozenset[str] = frozenset({"runs", "approvals", "ingest_log", "budget_ledger"})
 
 ALLOWED_SCHEMAS: frozenset[str] = frozenset({"", "public"})
 

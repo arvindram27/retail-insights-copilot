@@ -27,6 +27,10 @@ loader rows). Their status stays `OPEN` until P9. SA-021 is added by P5.
 P6 note: SA-022 is added by P6. The documents path stores its vectors outside
 the database, so roles, backups and transactions do not cover that content.
 
+P8a2 note: SA-023 is added by P8a2 for the durable daily budget ledger. The
+SQLite test proves the SQL logic, not Postgres row locking; it stays `OPEN`
+until P9.
+
 | ID | Gate | Assumption | Why SQLite-only | Postgres difference | Impact if wrong | P9 re-test | Status |
 |---|---|---|---|---|---|---|---|
 | SA-001 | P1 | Integer primary keys autoincrement | SQLite `INTEGER PRIMARY KEY` is an implicit rowid alias | Postgres uses identity/sequence | Tests asserting literal ids break | Insert rows, compare generated ids | OPEN |
@@ -51,3 +55,4 @@ the database, so roles, backups and transactions do not cover that content.
 | SA-020 | P1 | Enums are CHECK constraints, not native enums | SQLite has no enum type | Postgres could use a native enum | Constraint behaviour differs; "failed" is an addition to the PRD status set | Compare CHECK vs enum, confirm "failed" is accepted | OPEN |
 | SA-021 | P5 | Insert-or-ignore uses SQLite's `ON CONFLICT DO NOTHING` | `sqlalchemy.dialects.sqlite` import; Postgres has the same semantics but a different import | P9 needs the Postgres branch and a re-run | Duplicate handling breaks on the port | Load the same fixtures on Postgres twice and compare counts | OPEN |
 | SA-022 | P6 | Vector store content lives outside the database | P6 uses an embedded Qdrant folder; SQLite has no vector type | Postgres would need pgvector or a separate service, and local mode has no payload indexes | Store content is not covered by database roles, backup or transactions; D8's index rule is untested | P9/P11 re-check storage, backup and payload indexes against the Docker server | OPEN |
+| SA-023 | P8a2 | One conditional UPDATE reserves the day row atomically; the day key is the UTC date, so the ledger resets at 05:30 IST, not midnight IST; the row is seeded with the SQLite `ON CONFLICT (day) DO NOTHING` dialect insert; `NUMERIC(18,6)` holds cost; a process that dies mid-run leaves its reservation in place (over-count, the safe direction) | SQLite serialises writers through its database write lock; the concurrency test proves the SQL logic on SQLite, not Postgres row locking | Postgres uses row-level locks and needs the Postgres insert branch (same pattern as SA-021); `NUMERIC` is exact there; the same conditional UPDATE must be re-tested under concurrent writers | Concurrent requests could over-reserve the shared day cap, or a crash could leak a reservation | Run five concurrent reservations with a cap of three on Postgres and on SQLite; kill a run mid-flight and confirm its reservation remains | OPEN |

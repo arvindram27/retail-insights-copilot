@@ -11,9 +11,10 @@ from decimal import Decimal
 from app.agent.nodes import SCHEMA_SUMMARY
 from app.agent.prompts import classify_messages, compose_messages, plan_sql_messages
 from app.api.app import create_app
+from app.api.deps import utc_day
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
-from app.db.models import Run
+from app.db.models import BudgetLedger, Run
 from app.llm.base import LLMError
 from app.llm.fake import FakeProvider, prompt_key
 from app.sqlsafe.validator import ValidatedQuery, validate_sql
@@ -200,13 +201,7 @@ async def test_ask_refusal_writes_run_row(
 
 
 async def test_ask_day_cap_refused(api_client_factory, session: AsyncSession) -> None:
-    seeded = Run(
-        run_id="seed",
-        question="prior",
-        status="answered",
-        tokens=1000,
-        cost_est=Decimal("0"),
-    )
+    seeded = BudgetLedger(day=utc_day(), tokens=1000, cost_usd=Decimal("0"))
     session.add(seeded)
     await session.commit()
 
