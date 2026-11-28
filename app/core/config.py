@@ -28,13 +28,18 @@ class Settings(BaseSettings):
 
     # Provider is Azure OpenAI by decision. The fake provider stays the default
     # until the P8b live check is separately approved.
-    llm_provider: Literal["fake", "azure"] = "fake"
+    llm_provider: Literal["fake", "azure", "openai"] = "fake"
     azure_openai_endpoint: str = ""
     azure_openai_api_version: str = ""
     azure_openai_deployment: str = ""
     azure_openai_embedding_deployment: str = ""
     # Key comes from the environment only; it is never printed or logged.
     azure_openai_api_key: SecretStr | None = None
+
+    # OpenAI direct (Option B), used only when LLM_PROVIDER=openai.
+    openai_direct_api_key: SecretStr | None = None
+    openai_direct_model: str = ""
+    openai_direct_base_url: str = "https://api.openai.com/v1"
 
     llm_request_timeout_s: float = 30.0
     llm_max_output_tokens: int = 1024
