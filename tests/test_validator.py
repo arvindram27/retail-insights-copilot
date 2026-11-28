@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from app.db.models import Base
 from app.sqlsafe.schema_summary import BLOCKED_TABLES, READABLE_TABLES
 from app.sqlsafe.validator import Refusal, ValidatedQuery, validate_sql
+from eval.golden import load_golden
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GOLDEN = PROJECT_ROOT / "eval" / "golden.jsonl"
 
 ACCEPTED = [
     "SELECT 1",
@@ -165,3 +171,108 @@ def test_disallowed_function_inside_and_is_refused() -> None:
     assert isinstance(result, Refusal)
     assert result.code == "R009"
     assert "load_extension" in result.reason
+
+
+def test_case_is_accepted() -> None:
+    sql = "SELECT CASE WHEN aisle = 'dairy' THEN name ELSE 'other' END AS label FROM products"
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_denied_function_inside_case_is_refused() -> None:
+    result = validate_sql("SELECT CASE WHEN 1 = 1 THEN pg_sleep(1) ELSE 0 END")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R009"
+    assert "pg_sleep" in result.reason
+
+
+def test_date_and_time_functions_are_accepted() -> None:
+    sql = "SELECT date_trunc('month', period), to_char(period, 'YYYY-MM') FROM census_sales"
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_window_functions_are_accepted() -> None:
+    sql = (
+        "SELECT rank() OVER (ORDER BY value_usd_millions), "
+        "dense_rank() OVER (ORDER BY value_usd_millions), "
+        "row_number() OVER (ORDER BY period), "
+        "lag(value_usd_millions) OVER (ORDER BY period), "
+        "lead(value_usd_millions) OVER (ORDER BY period) "
+        "FROM census_sales"
+    )
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_derived_table_in_from_is_accepted() -> None:
+    sql = (
+        "SELECT category, total FROM ("
+        "SELECT category, sum(value_usd_millions) AS total "
+        "FROM census_sales GROUP BY category) AS totals"
+    )
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_cte_is_accepted() -> None:
+    sql = (
+        "WITH totals AS ("
+        "SELECT category, sum(value_usd_millions) AS total "
+        "FROM census_sales GROUP BY category) "
+        "SELECT totals.category FROM totals"
+    )
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_derived_alias_with_unknown_column_is_refused() -> None:
+    result = validate_sql("SELECT totals.nope FROM (SELECT category FROM census_sales) AS totals")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R010"
+    assert "nope" in result.reason
+
+
+def test_cte_named_like_blocked_table_does_not_open_it() -> None:
+    result = validate_sql("WITH runs AS (SELECT * FROM runs) SELECT * FROM runs")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R008"
+
+
+def test_recursive_cte_in_derived_table_is_refused() -> None:
+    sql = "WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1) SELECT * FROM t"
+
+    result = validate_sql(sql)
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R014"
+
+
+def test_write_inside_cte_is_refused() -> None:
+    sql = (
+        "WITH x AS (INSERT INTO products (product_id) VALUES (1) RETURNING product_id) "
+        "SELECT * FROM x"
+    )
+
+    result = validate_sql(sql)
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R007"
+
+
+def test_strftime_is_still_refused() -> None:
+    result = validate_sql("SELECT strftime('%Y', period) FROM census_sales")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R009"
+
+
+def test_golden_reference_sql_still_validates() -> None:
+    records = [record for record in load_golden(GOLDEN) if record.reference_sql]
+
+    assert records
+    for record in records:
+        assert isinstance(validate_sql(record.reference_sql or ""), ValidatedQuery), record.id

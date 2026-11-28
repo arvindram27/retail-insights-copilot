@@ -6,9 +6,11 @@ timeout or read-only transaction at P2; those are P9 items (SA-008, SA-009).
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sqlsafe.validator import Refusal, validate_sql
@@ -53,7 +55,7 @@ async def run_readonly(
         result = await _execute(session, validated.sql)
         rows = result.all()[:max_rows]
         columns = list(result.keys())
-    except Exception as error:
+    except (SQLAlchemyError, sqlite3.Error) as error:
         raise QueryError(str(error), validated.sql) from error
     return QueryResult(
         columns=columns,

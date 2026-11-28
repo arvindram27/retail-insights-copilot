@@ -230,7 +230,7 @@ async def action_node(state: AgentState, *, deps: Any) -> dict[str, Any]:
         "answer": state.answer,
         "evidence": [item.model_dump() for item in state.evidence],
     }
-    path = tools.save_report(deps.reports_path, state.run_id, payload)
+    path = tools.save_report(deps.reports_path, state.run_id, payload, root=deps.reports_root)
     return {"report_path": path}
 
 

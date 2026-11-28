@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from langgraph.graph import END, StateGraph
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import nodes
 from app.agent.state import AgentRun, AgentState
+from app.agent.tools import PROJECT_ROOT
 from app.llm.budget import BudgetedProvider, BudgetExceeded
 from app.rag.store import VectorStore
 
@@ -29,6 +31,7 @@ class GraphDeps:
     session: AsyncSession | None = None
     store: VectorStore | None = None
     reports_path: str = "reports"
+    reports_root: Path = PROJECT_ROOT
     top_k: int = 5
     min_score: float = -1.0
 

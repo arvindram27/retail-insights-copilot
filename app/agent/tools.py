@@ -15,6 +15,7 @@ from app.db.models import CensusSale
 
 SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 PERCENT_QUANTUM = Decimal("0.01")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class ReportPathError(ValueError):
@@ -65,14 +66,20 @@ def trend_summary(points: list[TrendPoint]) -> TrendSummary:
     )
 
 
-def save_report(reports_path: str, run_id: str, payload: dict[str, object]) -> str:
+def save_report(
+    reports_path: str,
+    run_id: str,
+    payload: dict[str, object],
+    *,
+    root: Path = PROJECT_ROOT,
+) -> str:
     """Write the run's report once, never overwriting an existing file."""
     base = Path(reports_path)
     if base.is_absolute() or ".." in base.parts:
         raise ReportPathError("reports_path must be relative and inside the project")
     if not SAFE_RUN_ID.match(run_id):
         raise ReportPathError("run id is not safe for a file name")
-    target = base / f"{run_id}.json"
+    target = root / base / f"{run_id}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "x", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2, default=str)

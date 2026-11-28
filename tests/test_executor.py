@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 from app.db.models import Product
 from app.sqlsafe import executor
@@ -64,7 +66,7 @@ async def test_database_error_becomes_query_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def boom(session_: AsyncSession, sql: str):
-        raise RuntimeError("driver exploded")
+        raise sqlite3.OperationalError("driver exploded")
 
     monkeypatch.setattr(executor, "_execute", boom)
 
@@ -73,6 +75,11 @@ async def test_database_error_becomes_query_error(
 
     assert "driver exploded" in str(error.value)
     assert error.value.sql
+
+
+async def test_unexpected_error_is_not_wrapped() -> None:
+    with pytest.raises(AttributeError):
+        await run_readonly(None, "SELECT name FROM products")
 
 
 async def test_colon_literal_runs_unchanged(session: AsyncSession) -> None:

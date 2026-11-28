@@ -36,29 +36,27 @@ def test_approved_approval_runs_action() -> None:
     assert nodes.route_approval(state) == "action"
 
 
-async def test_action_writes_report(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.chdir(tmp_path)
+async def test_action_writes_report(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
     state = AgentState(
         run_id="run1",
         question="q",
         approval_decision="approved",
         answer="answer",
     )
-    deps = type("Deps", (), {"reports_path": "reports"})()
+    deps = type("Deps", (), {"reports_path": "reports", "reports_root": root})()
 
     update = await nodes.action_node(state, deps=deps)
 
-    written = json.loads((tmp_path / "reports" / "run1.json").read_text(encoding="utf-8"))
+    written = json.loads((root / "reports" / "run1.json").read_text(encoding="utf-8"))
     assert written["answer"] == "answer"
-    assert update["report_path"] == str(Path("reports") / "run1.json")
+    assert update["report_path"] == str(root / "reports" / "run1.json")
 
 
 async def test_rejected_action_writes_nothing(tmp_path: Path) -> None:
     state = AgentState(run_id="run1", question="q", approval_decision="rejected")
-    deps = type("Deps", (), {"reports_path": str(tmp_path)})()
+    deps = type("Deps", (), {"reports_path": str(tmp_path), "reports_root": tmp_path})()
 
     update = await nodes.action_node(state, deps=deps)
 
@@ -66,23 +64,50 @@ async def test_rejected_action_writes_nothing(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_report_is_exclusive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
-
-    tools.save_report("reports", "run1", {"a": 1})
+def test_report_is_exclusive(tmp_path: Path) -> None:
+    tools.save_report("reports", "run1", {"a": 1}, root=tmp_path)
 
     with pytest.raises(FileExistsError):
-        tools.save_report("reports", "run1", {"a": 2})
+        tools.save_report("reports", "run1", {"a": 2}, root=tmp_path)
 
 
 def test_report_path_must_be_relative(tmp_path: Path) -> None:
     with pytest.raises(tools.ReportPathError):
-        tools.save_report(str(tmp_path.resolve()), "run1", {})
+        tools.save_report(str(tmp_path.resolve()), "run1", {}, root=tmp_path)
 
 
-def test_report_path_rejects_parent_traversal() -> None:
+def test_report_path_rejects_parent_traversal(tmp_path: Path) -> None:
     with pytest.raises(tools.ReportPathError):
-        tools.save_report("../outside", "run1", {})
+        tools.save_report("../outside", "run1", {}, root=tmp_path)
+
+
+def test_report_root_is_used_from_another_working_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "root"
+    elsewhere = tmp_path / "elsewhere"
+    root.mkdir()
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    path = tools.save_report("reports", "run1", {"a": 1}, root=root)
+
+    assert Path(path) == root / "reports" / "run1.json"
+    assert (root / "reports" / "run1.json").is_file()
+    assert not (elsewhere / "reports").exists()
+
+
+def test_report_root_still_rejects_absolute_and_parent(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+
+    with pytest.raises(tools.ReportPathError):
+        tools.save_report(str(tmp_path.resolve()), "run1", {}, root=root)
+    with pytest.raises(tools.ReportPathError):
+        tools.save_report("../outside", "run1", {}, root=root)
+
+    assert list(root.iterdir()) == []
 
 
 async def test_pending_then_decided(session: AsyncSession) -> None:

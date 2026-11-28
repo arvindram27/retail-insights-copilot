@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlglot
 from pydantic import BaseModel
 from sqlglot import exp
+from sqlglot.optimizer.scope import Scope, build_scope
 
 from app.sqlsafe.schema_summary import (
     ALLOWED_FUNCTIONS,
@@ -87,7 +88,6 @@ def _validate(
         if with_clause.args.get("recursive"):
             raise _Refuse(Refusal(code="R014", reason="recursive queries are not allowed"))
 
-    cte_names = {cte.alias_or_name.lower() for cte in statement.find_all(exp.CTE)}
     for cte in statement.find_all(exp.CTE):
         body = cte.this
         if isinstance(body, exp.Subquery):
@@ -95,10 +95,13 @@ def _validate(
         if not _is_read_only(body):
             raise _Refuse(Refusal(code="R007", reason="data-modifying CTEs are not allowed"))
 
-    tables = _check_tables(statement, cte_names)
+    scope = build_scope(statement)
+    if scope is None:
+        raise _Refuse(Refusal(code="R013", reason=UNKNOWN_CONSTRUCT))
+    tables = _check_tables(scope)
     _check_joins(statement)
     _check_functions(statement)
-    _check_columns(statement, _alias_map(statement), cte_names)
+    _check_columns(statement, scope, _alias_map(statement))
     limit = _apply_limit(statement, max_rows)
     rendered = statement.sql(dialect=DIALECT)
     if recheck:
@@ -128,21 +131,22 @@ def _is_read_only(node: exp.Expression) -> bool:
     return False
 
 
-def _check_tables(statement: exp.Expression, cte_names: set[str]) -> list[str]:
+def _check_tables(scope: Scope) -> list[str]:
     tables: list[str] = []
-    for table in statement.find_all(exp.Table):
-        name = table.name.lower()
-        schema = (table.db or "").lower()
-        if schema not in ALLOWED_SCHEMAS:
-            raise _Refuse(Refusal(code="R008", reason=f"schema {schema} is not allowed"))
-        if name in cte_names:
-            continue
-        if name in BLOCKED_TABLES:
-            raise _Refuse(Refusal(code="R008", reason=f"table {name} is not readable"))
-        if name not in READABLE_TABLES:
-            raise _Refuse(Refusal(code="R008", reason=f"table {name} is not on the allowlist"))
-        if name not in tables:
-            tables.append(name)
+    for item in scope.traverse():
+        for source in item.sources.values():
+            if not isinstance(source, exp.Table):
+                continue
+            name = source.name.lower()
+            schema = (source.db or "").lower()
+            if schema not in ALLOWED_SCHEMAS:
+                raise _Refuse(Refusal(code="R008", reason=f"schema {schema} is not allowed"))
+            if name in BLOCKED_TABLES:
+                raise _Refuse(Refusal(code="R008", reason=f"table {name} is not readable"))
+            if name not in READABLE_TABLES:
+                raise _Refuse(Refusal(code="R008", reason=f"table {name} is not on the allowlist"))
+            if name not in tables:
+                tables.append(name)
     return tables
 
 
@@ -164,8 +168,9 @@ def _check_joins(statement: exp.Expression) -> None:
 def _check_functions(statement: exp.Expression) -> None:
     for func in statement.find_all(exp.Func):
         # exp.And and exp.Or are Func subclasses in this sqlglot version, but they
-        # are syntax, not function calls. Their children are still visited below.
-        if isinstance(func, (exp.And, exp.Or)):
+        # are syntax, not function calls. exp.If is the body of a CASE. Their
+        # children are still visited below.
+        if isinstance(func, (exp.And, exp.Or, exp.If)):
             continue
         name = _function_name(func)
         if name in DENIED_FUNCTIONS:
@@ -177,33 +182,113 @@ def _check_functions(statement: exp.Expression) -> None:
 def _function_name(func: exp.Func) -> str:
     if isinstance(func, exp.Anonymous):
         return str(func.this).lower()
+    if isinstance(func, exp.TimeToStr):
+        # sqlglot parses PostgreSQL to_char(...) as TimeToStr before it is rewritten.
+        return "to_char"
     return func.sql_name().lower()
 
 
 def _check_columns(
     statement: exp.Expression,
+    scope: Scope,
     aliases: dict[str, str],
-    cte_names: set[str],
 ) -> None:
-    known = {column for columns in READABLE_TABLES.values() for column in columns}
+    assigned: dict[int, tuple[int, exp.Column, Scope]] = {}
+    for item in scope.traverse():
+        depth = _scope_depth(item)
+        for column in item.columns:
+            known = assigned.get(id(column))
+            if known is None or depth > known[0]:
+                assigned[id(column)] = (depth, column, item)
+    for _, column, item in assigned.values():
+        _check_column(column, item, aliases)
     for column in statement.find_all(exp.Column):
-        name = column.name.lower()
-        qualifier = column.table.lower()
-        if isinstance(column.this, exp.Star):
-            if qualifier and qualifier not in aliases and qualifier not in cte_names:
-                raise _Refuse(Refusal(code="R010", reason=f"unknown table alias {qualifier}"))
+        if id(column) not in assigned:
+            _check_column(column, scope, aliases)
+
+
+def _scope_depth(scope: Scope) -> int:
+    depth = 0
+    parent = scope.parent
+    while parent is not None:
+        depth += 1
+        parent = parent.parent
+    return depth
+
+
+def _check_column(column: exp.Column, scope: Scope, aliases: dict[str, str]) -> None:
+    name = column.name.lower()
+    qualifier = column.table.lower()
+    if isinstance(column.this, exp.Star):
+        if not qualifier or qualifier in aliases:
+            return
+        found, _ = _derived_columns(scope, qualifier)
+        if found:
+            return
+        raise _Refuse(Refusal(code="R010", reason=f"unknown table alias {qualifier}"))
+    if not qualifier:
+        if _column_visible(scope, name):
+            return
+        raise _Refuse(Refusal(code="R010", reason=f"unknown column {name}"))
+    found, outputs = _derived_columns(scope, qualifier)
+    if found:
+        if outputs is not None and name not in outputs:
+            raise _Refuse(Refusal(code="R010", reason=f"unknown column {name} on {qualifier}"))
+        return
+    table = aliases.get(qualifier, qualifier)
+    if table not in READABLE_TABLES:
+        raise _Refuse(Refusal(code="R010", reason=f"unknown table alias {qualifier}"))
+    if name not in READABLE_TABLES[table]:
+        raise _Refuse(Refusal(code="R010", reason=f"unknown column {name} on {table}"))
+
+
+def _column_visible(scope: Scope, name: str) -> bool:
+    """A name is readable in this scope or any enclosing scope."""
+    current: Scope | None = scope
+    while current is not None:
+        if _name_in_scope(current, name):
+            return True
+        current = current.parent
+    return False
+
+
+def _name_in_scope(scope: Scope, name: str) -> bool:
+    for source in scope.sources.values():
+        if isinstance(source, exp.Table):
+            if name in READABLE_TABLES.get(source.name.lower(), ()):
+                return True
             continue
-        if not qualifier:
-            if name not in known:
-                raise _Refuse(Refusal(code="R010", reason=f"unknown column {name}"))
-            continue
-        table = aliases.get(qualifier, qualifier)
-        if table in cte_names:
-            continue
-        if table not in READABLE_TABLES:
-            raise _Refuse(Refusal(code="R010", reason=f"unknown table alias {qualifier}"))
-        if name not in READABLE_TABLES[table]:
-            raise _Refuse(Refusal(code="R010", reason=f"unknown column {name} on {table}"))
+        outputs = _derived_outputs(source)
+        if outputs is None or name in outputs:
+            return True
+    return False
+
+
+def _derived_columns(scope: Scope, qualifier: str) -> tuple[bool, set[str] | None]:
+    """Resolve a qualifier to a derived output set, walking enclosing scopes."""
+    current: Scope | None = scope
+    while current is not None:
+        for key, source in current.sources.items():
+            if key.lower() != qualifier:
+                continue
+            if isinstance(source, Scope):
+                return True, _derived_outputs(source)
+            return False, None
+        current = current.parent
+    return False, None
+
+
+def _derived_outputs(scope: Scope) -> set[str] | None:
+    """Output names of a derived table, or None when they cannot be known."""
+    names: set[str] = set()
+    for projection in scope.expression.selects:
+        if isinstance(projection, exp.Alias):
+            names.add(projection.alias.lower())
+        elif isinstance(projection, exp.Column) and not isinstance(projection.this, exp.Star):
+            names.add(projection.name.lower())
+        else:
+            return None
+    return names
 
 
 def _apply_limit(statement: exp.Expression, max_rows: int) -> int:
