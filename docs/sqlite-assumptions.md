@@ -1,5 +1,9 @@
 # SQLite assumptions register
 
+This page is an engineering note, not a user guide. The project uses a small SQLite database now so the tests and the demo can run on any laptop without a server.
+Postgres is planned for the production-style setup.
+The table below lists the few places where SQLite behaves differently, so each one can be tested on Postgres later.
+
 Purpose: record every assumption that holds only because P1-P8 run on temporary
 SQLite databases. Each entry is re-tested on Postgres at P9.
 
