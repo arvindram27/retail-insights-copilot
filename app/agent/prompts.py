@@ -9,12 +9,20 @@ from __future__ import annotations
 from app.llm.base import Message
 
 CLASSIFY_SYSTEM = (
-    "Classify the question into exactly one path: data, docs, trend or out_of_scope. "
-    "Reply with the path name only."
+    "You route questions for a retail analytics copilot. The data scope is the "
+    "products, orders, order_items, off_products and census_sales tables; the "
+    "methodology documents and Census category trends are also in scope. "
+    "Choose exactly one path: data for questions answerable by SQL over those "
+    "tables; docs for questions about the methodology documents; trend for Census "
+    "category trends; out_of_scope for everything else, including general "
+    "knowledge, places, people, current events and coding. If unsure, choose "
+    "out_of_scope. Example: 'What is the capital of France?' -> out_of_scope. "
+    'Reply with one JSON object exactly like {"path": "out_of_scope"}.'
 )
 PLAN_SYSTEM = (
     "Write one read-only PostgreSQL SELECT statement over the documented schema. "
-    "Use only the listed tables and columns."
+    "Use only the listed tables and columns. In ORDER BY, repeat the aggregate "
+    "expression rather than using an output alias."
 )
 TREND_SYSTEM = "Extract the Census category and the number of months from the question."
 COMPOSE_SYSTEM = (

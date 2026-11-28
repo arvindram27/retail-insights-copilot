@@ -7,10 +7,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from app.api.deps import reserve_budget, settle_budget, utc_day
+from app.api.deps import estimate_usage, reserve_budget, settle_budget, utc_day
 from app.core.config import Settings
 from app.db.models import Base, BudgetLedger
-from app.llm.base import Usage
+from app.llm.base import Usage, estimate_tokens
 from app.llm.budget import BudgetExceeded
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -126,3 +126,53 @@ async def test_new_utc_day_starts_a_fresh_row(session: AsyncSession) -> None:
     assert [row.day for row in rows] == [date(2026, 1, 1), date(2026, 1, 2)]
     assert first.day != second.day
     assert [row.tokens for row in rows] == [10, 10]
+
+
+async def test_priced_reservation_has_non_zero_cost(session: AsyncSession) -> None:
+    reservation = await reserve_budget(
+        session,
+        _settings(),
+        Usage(input_tokens=1000, output_tokens=100),
+    )
+
+    assert reservation.cost_usd > 0
+    query = select(BudgetLedger).where(BudgetLedger.day == reservation.day)
+    row = (await session.execute(query)).scalar_one()
+    assert row.cost_usd > 0
+
+
+async def test_priced_settlement_keeps_non_zero_cost(session: AsyncSession) -> None:
+    reservation = await reserve_budget(
+        session,
+        _settings(),
+        Usage(input_tokens=1000, output_tokens=100),
+    )
+
+    await settle_budget(session, reservation, 500, Decimal("0.0005"))
+
+    query = select(BudgetLedger).where(BudgetLedger.day == reservation.day)
+    row = (await session.execute(query)).scalar_one()
+    assert row.cost_usd == Decimal("0.0005")
+    assert row.cost_usd > 0
+
+
+async def test_corrected_estimate_fits_live_caps(session: AsyncSession) -> None:
+    settings = _settings(
+        llm_max_output_tokens=256,
+        budget_max_tokens_per_run=6000,
+        budget_max_cost_usd_per_run=Decimal("0.05"),
+        budget_max_tokens_per_day=25000,
+        budget_max_cost_usd_per_day=Decimal("0.90"),
+    )
+    question = "x" * 400
+    estimate = estimate_usage(question, settings)
+
+    assert estimate.input_tokens >= 2 * estimate_tokens(question)
+    assert estimate.total_tokens < 6000
+    for _ in range(4):
+        await reserve_budget(session, settings, estimate)
+
+    query = select(BudgetLedger).where(BudgetLedger.day == utc_day())
+    row = (await session.execute(query)).scalar_one()
+    assert row.tokens == 4 * estimate.total_tokens
+    assert row.tokens < 25000

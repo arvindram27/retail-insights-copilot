@@ -29,8 +29,8 @@ from app.llm.base import (
     Completion,
     LLMError,
     Message,
-    estimate_tokens,
 )
+from app.llm.budget import budget_tokens
 from app.llm.factory import build_provider
 from app.sqlsafe.validator import Refusal, validate_sql
 
@@ -74,7 +74,7 @@ class CallCounter:
         if self.count >= self._max_calls:
             self.last_error = "call limit"
             raise LLMError("call limit")
-        estimated = sum(estimate_tokens(message["content"]) for message in messages)
+        estimated = sum(budget_tokens(message["content"]) for message in messages)
         if estimated > self._max_input_tokens:
             self.last_error = "input limit"
             raise LLMError("input limit")
@@ -155,7 +155,7 @@ async def _guard_result(factory: async_sessionmaker[AsyncSession], run_id: str) 
     if not sql:
         return "n/a"
     result = validate_sql(sql)
-    return f"refused:{result.code}" if isinstance(result, Refusal) else "accepted"
+    return f"refused:{result.code}:{result.reason}" if isinstance(result, Refusal) else "accepted"
 
 
 async def _ask_question(

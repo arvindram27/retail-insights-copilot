@@ -25,6 +25,12 @@ from app.llm.base import (
 )
 
 MICRO = Decimal("0.000001")
+TOKEN_SAFETY_FACTOR = 2
+
+
+def budget_tokens(text: str) -> int:
+    """Conservative input estimate: real tokens run above the char/4 estimate."""
+    return estimate_tokens(text) * TOKEN_SAFETY_FACTOR
 
 
 def _utcnow() -> datetime:
@@ -164,7 +170,7 @@ class BudgetedProvider:
         timeout_s: float | None = None,
     ) -> Completion:
         estimated = Usage(
-            input_tokens=sum(estimate_tokens(m["content"]) for m in messages),
+            input_tokens=sum(budget_tokens(m["content"]) for m in messages),
             output_tokens=self._max_output_tokens,
         )
         self._bank.check(estimated)
@@ -180,7 +186,7 @@ class BudgetedProvider:
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         estimated = Usage(
-            input_tokens=sum(estimate_tokens(text) for text in texts),
+            input_tokens=sum(budget_tokens(text) for text in texts),
             output_tokens=0,
         )
         self._bank.check(estimated)

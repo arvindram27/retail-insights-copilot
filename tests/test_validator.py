@@ -277,3 +277,40 @@ def test_golden_reference_sql_still_validates() -> None:
     assert records
     for record in records:
         assert isinstance(validate_sql(record.reference_sql or ""), ValidatedQuery), record.id
+
+
+def test_select_alias_in_top_level_order_by_is_accepted() -> None:
+    sql = (
+        "SELECT aisle, count(*) AS product_count FROM products "
+        "GROUP BY aisle ORDER BY product_count DESC"
+    )
+
+    assert isinstance(validate_sql(sql), ValidatedQuery)
+
+
+def test_select_alias_outside_top_level_order_by_is_refused() -> None:
+    queries = [
+        (
+            "SELECT aisle, count(*) AS product_count FROM products "
+            "WHERE product_count > 1 GROUP BY aisle"
+        ),
+        (
+            "SELECT aisle, count(*) AS product_count FROM products "
+            "GROUP BY aisle HAVING product_count > 1"
+        ),
+        (
+            "SELECT aisle, count(*) AS product_count, "
+            "row_number() OVER (ORDER BY product_count) FROM products GROUP BY aisle"
+        ),
+    ]
+    for sql in queries:
+        result = validate_sql(sql)
+        assert isinstance(result, Refusal)
+        assert result.code == "R010"
+
+
+def test_unknown_order_by_name_is_refused() -> None:
+    result = validate_sql("SELECT aisle FROM products ORDER BY unknown_column")
+
+    assert isinstance(result, Refusal)
+    assert result.code == "R010"

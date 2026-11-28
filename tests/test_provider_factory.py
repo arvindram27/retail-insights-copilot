@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from decimal import Decimal
 
 import pytest
 from app.core.config import Settings
@@ -25,11 +26,47 @@ def test_factory_builds_openai_direct_with_key_and_model() -> None:
         llm_provider="openai",
         openai_direct_api_key=SecretStr("sentinel-key"),
         openai_direct_model="sentinel-model",
+        price_input_usd_per_1k=Decimal("0.001"),
+        price_output_usd_per_1k=Decimal("0.002"),
     )
 
     from app.llm.openai_direct import OpenAIDirectProvider
 
     assert isinstance(build_provider(settings), OpenAIDirectProvider)
+
+
+def test_factory_openai_zero_input_price_fails_closed() -> None:
+    settings = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_direct_api_key=SecretStr("sentinel-key"),
+        openai_direct_model="sentinel-model",
+        price_input_usd_per_1k=Decimal("0"),
+        price_output_usd_per_1k=Decimal("0.002"),
+    )
+
+    with pytest.raises(ProviderNotConfigured) as error:
+        build_provider(settings)
+
+    assert "PRICE_INPUT_USD_PER_1K" in str(error.value)
+    assert "sentinel-model" not in str(error.value)
+
+
+def test_factory_openai_zero_output_price_fails_closed() -> None:
+    settings = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_direct_api_key=SecretStr("sentinel-key"),
+        openai_direct_model="sentinel-model",
+        price_input_usd_per_1k=Decimal("0.001"),
+        price_output_usd_per_1k=Decimal("0"),
+    )
+
+    with pytest.raises(ProviderNotConfigured) as error:
+        build_provider(settings)
+
+    assert "PRICE_OUTPUT_USD_PER_1K" in str(error.value)
+    assert "sentinel-model" not in str(error.value)
 
 
 def test_factory_openai_without_key_raises_without_values() -> None:

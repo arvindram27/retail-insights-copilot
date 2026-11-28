@@ -229,6 +229,8 @@ def _check_column(column: exp.Column, scope: Scope, aliases: dict[str, str]) -> 
     if not qualifier:
         if _column_visible(scope, name):
             return
+        if _is_order_alias(column, scope, name):
+            return
         raise _Refuse(Refusal(code="R010", reason=f"unknown column {name}"))
     found, outputs = _derived_columns(scope, qualifier)
     if found:
@@ -250,6 +252,21 @@ def _column_visible(scope: Scope, name: str) -> bool:
             return True
         current = current.parent
     return False
+
+
+def _is_order_alias(column: exp.Column, scope: Scope, name: str) -> bool:
+    """A select alias is readable only in the same scope's top-level ORDER BY."""
+    if not isinstance(scope.expression, exp.Select):
+        return False
+    order = scope.expression.args.get("order")
+    if order is None or column.find_ancestor(exp.Order) is not order:
+        return False
+    aliases = {
+        projection.alias.lower()
+        for projection in scope.expression.selects
+        if isinstance(projection, exp.Alias)
+    }
+    return name in aliases
 
 
 def _name_in_scope(scope: Scope, name: str) -> bool:

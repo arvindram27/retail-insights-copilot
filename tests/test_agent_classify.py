@@ -48,3 +48,9 @@ async def test_out_of_scope_path() -> None:
 
 async def test_unknown_path_falls_back() -> None:
     assert await _route("anything", "banana") == "out_of_scope"
+
+
+async def test_answer_style_reply_falls_back() -> None:
+    answer = "The capital of France is Paris."
+
+    assert await _route("What is the capital of France?", answer) == "out_of_scope"

@@ -15,8 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db.models import BudgetLedger
-from app.llm.base import LLMProvider, Usage, estimate_tokens
-from app.llm.budget import MICRO, BudgetBank, BudgetExceeded, BudgetLimits, PriceBook
+from app.llm.base import LLMProvider, Usage
+from app.llm.budget import (
+    MICRO,
+    BudgetBank,
+    BudgetExceeded,
+    BudgetLimits,
+    PriceBook,
+    budget_tokens,
+)
 
 
 def resolve_database_url(settings: Settings) -> str:
@@ -87,11 +94,15 @@ def utc_day(now: datetime | None = None) -> date:
     return utc_day_bounds(now or datetime.now(UTC))[0].date()
 
 
+RESERVATION_INPUT_OVERHEAD = 1200
+MAX_MODEL_CALLS_PER_REQUEST = 4
+
+
 def estimate_usage(question: str, settings: Settings) -> Usage:
-    """Reserve the question plus one maximum-sized completion."""
+    """Reserve the question, the prompt overhead and the maximum call outputs."""
     return Usage(
-        input_tokens=estimate_tokens(question),
-        output_tokens=settings.llm_max_output_tokens,
+        input_tokens=budget_tokens(question) + RESERVATION_INPUT_OVERHEAD,
+        output_tokens=settings.llm_max_output_tokens * MAX_MODEL_CALLS_PER_REQUEST,
     )
 
 
