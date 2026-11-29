@@ -260,6 +260,29 @@ The API is a thin local wrapper, not a web UI. It needs budget caps in `.env`, a
 ## Tests and evaluation
 There are 364 tests. They cover the API routes, graph routing, the SQL guard, the executor, the loaders, document retrieval, the budget ledger, the evaluation harness and the OpenAI adapter with mocks.
 The evaluation harness runs 50 frozen questions, with 10 held out, using a scripted fake provider. It checks routing, SQL, refusals, grounding and citations. This is a plumbing check, not an accuracy benchmark. Fault mode deliberately breaks eight answers and expects exactly those eight to fail. The live check is small and capped; it checks plumbing and cost, not quality. There is no accuracy figure in this README. The fake harness proves the wiring and the checks. A quality evaluation against a real model is still ahead.
+
+The deterministic v2 suite adds 100 code-checked questions: the original 50 plus 50 dev questions for SQL joins, documents, trends, refusals and approvals. The original 10 holdout questions stay frozen. The suite uses the fake provider, writes reports to a temporary directory and adds no API cost. Its checks are plumbing and code rules, not model quality.
+
+## Results
+| Suite | Provider | Date (UTC) | Commit | Questions | Passed | Cost USD | What this row does not prove |
+|---|---|---|---|---|---|---|---|
+| golden v1 (legacy) | fake | 2026-11-29 | 81784f1 | 50 | 50 | 0.00 | Plumbing and scorer only; fake document hit rate is chance level; no model quality |
+| golden v2 (code checks) | fake | not run | pending | 100 | not measured | 0.00 | Not run yet; deterministic code checks only; no semantic answer quality |
+| live smoke | OpenAI (model not recorded) | not run | pending | 4 | not measured | not measured | Not run yet; tiny plumbing, token and cost sample; no accuracy |
+| judge trial | OpenAI judge (not selected) | not run | pending | 30 | not measured | not measured | Not run yet; requires human calibration; not accuracy |
+
+Fake-provider rows are plumbing proof only. No accuracy claim is made without a measured row. A blank or pending number is not a result.
+
+How to read a row: the question count is the number of records exercised; the passed count is the measured result; the cost is the measured provider cost; the limits column says exactly what the row cannot prove.
+
+Run the v2 suite locally with:
+
+```text
+python -m eval.run_suite
+```
+
+The suite uses the fake provider, needs no key and writes its report to a temporary folder.
+
 ## Status and roadmap
 Built today:
 - The local API, the LangGraph workflow, the guard, the executor and the runs history.

@@ -32,3 +32,5 @@ eval/report.json
 eval/report.txt
 eval/report.faults.json
 eval/report.faults.txt
+eval/suite_report.json
+eval/suite_report.txt

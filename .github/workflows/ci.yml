@@ -38,3 +38,9 @@ jobs:
           LANGSMITH_TRACING: "false"
           LANGCHAIN_TRACING_V2: "false"
         run: .venv\Scripts\python.exe -m eval.run_eval
+
+      - name: Evaluation v2 code checks (fake provider)
+        env:
+          LANGSMITH_TRACING: "false"
+          LANGCHAIN_TRACING_V2: "false"
+        run: .venv\Scripts\python.exe -m eval.run_suite
