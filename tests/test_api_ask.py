@@ -81,8 +81,10 @@ def _script(provider: object, question: str, path: str) -> None:
     )
 
 
-async def test_health_ok(api_client) -> None:
-    response = await api_client.get("/health")
+async def test_health_ok(api_client_factory) -> None:
+    _, client = await api_client_factory(_settings(app_env="local"))
+
+    response = await client.get("/health")
 
     assert response.status_code == 200
     body = response.json()
