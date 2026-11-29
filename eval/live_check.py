@@ -15,12 +15,6 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
-from langgraph.checkpoint.memory import MemorySaver
-from pydantic import BaseModel
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
-
 from app.api.app import create_app
 from app.api.deps import utc_day
 from app.core.config import Settings
@@ -33,6 +27,11 @@ from app.llm.base import (
 from app.llm.budget import budget_tokens
 from app.llm.factory import build_provider
 from app.sqlsafe.validator import Refusal, validate_sql
+from langgraph.checkpoint.memory import MemorySaver
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from eval.golden import GoldenQuestion, load_golden
 from eval.harness import _seed
